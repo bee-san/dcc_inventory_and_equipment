@@ -16,6 +16,8 @@ EPUBs (local only, git-ignored)
   → tools/snippets.py   keep notices + sentences about skills, levels, gear, loot…
   → extraction pass     an LLM reads the snippets and writes facts as JSON Lines events
   → deeper pass         snippets.py --deep (wider cut) + a second read that adds missed facts and corrections
+  → third pass          snippets.py --third: prose the first two cuts skipped that names an item or gear,
+                        plus names not yet on the roster; read for missed facts and corrections
   → tools/build_data.py normalise names (tools/aliases.json), merge → site/data/bNN.json
   → tools/validate.py   blank any summary sharing 6+ consecutive words with the books
   → tools/mentions.py   find the chapters that name each item → site/data/mNN.json (chapter numbers and counts only)
@@ -36,7 +38,9 @@ python3 tools/snippets.py work/ work/snippets
 # run the extraction pass over work/snippets/bNN.txt → work/events/bNN.jsonl
 python3 tools/snippets.py --deep work/ work/deep
 # second pass over work/deep → work/events2/*.jsonl (new facts + {"type":"retract"} corrections)
-python3 tools/build_data.py work/events work/events2 site/data
+# third pass over work/third → work/events3/*.jsonl
+python3 tools/snippets.py --third work work/third site/data
+python3 tools/build_data.py work/events work/events2 work/events3 site/data
 python3 tools/validate.py site/data work/ --fix
 python3 tools/mentions.py work site/data
 ```

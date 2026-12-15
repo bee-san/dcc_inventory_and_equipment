@@ -123,6 +123,10 @@ def norm_event(e, aliases, maxch):
     elif t == "item":
         name = clean(e.get("item"), 80)
         q = to_int(e.get("qty"))
+        if q is None and e.get("qty") is None:
+            # The book names the item but not how many: count one, so it shows up.
+            how = str(e.get("how") or "").lower()
+            q = -1 if how in ("used", "lost", "gave", "sold", "destroyed") else 1
         if not name or q is None or q == 0:
             return None
         out.update(item=name, qty=q, how=clean(e.get("how"), 20))
