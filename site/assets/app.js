@@ -173,7 +173,7 @@ function fold(datas, book, ch) {
         case 'xp': c.xp = { v: e.value, p }; break;
         case 'status':
           c.status = e.value;
-          if (/^died|dead|killed/i.test(e.value)) c.dead = p;
+          if (/^(died|dead\b|killed by)/i.test(e.value)) c.dead = p; // "killed a mayor" is not a death
           else if (/^(alive|revived|resurrected)/i.test(e.value)) c.dead = null;
           break;
       }
@@ -211,7 +211,7 @@ function renderHome(r, st) {
 
   app.innerHTML = `
   <section class="hero">
-    <div class="eyebrow">Spoiler-safe · only what's happened by your bookmark</div>
+    <div class="eyebrow">System message · spoiler shield active</div>
     <h1>Where are you in the dungeon?</h1>
     <p>Pick a book, and a chapter if you like. Every named crawler, pet and NPC met up to that moment appears below, with gear, skills and inventory as they stood.</p>
   </section>
@@ -246,7 +246,7 @@ function renderHome(r, st) {
       </div>
     </div>
     <div class="grid">${shown.map((c) => `
-      <a class="card ${c.dead ? 'gone' : ''}" href="${href(r.book, r.ch, c.id)}">
+      <a class="card ${c.dead ? 'gone' : ''}" data-kind="${esc(c.kind)}" href="${href(r.book, r.ch, c.id)}">
         <div class="sigil" style="background:${colorFor(c.id)}">${esc(initials(c.name))}</div>
         <div class="meta">
           <div class="top-line"><span class="name">${esc(c.name)}</span><span class="lv">${c.level != null ? 'Lv ' + c.level : ''}</span></div>
@@ -672,9 +672,10 @@ function renderStart(readyBooks) {
     const book = pick ? BOOKS[pick - 1] : null;
     app.innerHTML = `
     <section class="hero start">
-      <div class="eyebrow">Spoiler-safe · nothing past your bookmark</div>
-      <h1>Where are you in the dungeon?</h1>
-      <p>Tell us which book you're reading and, if you like, which chapter. You'll see every named crawler, pet and NPC met up to that point, with their gear, skills and inventory as they stood then.</p>
+      <div class="eyebrow">System message · spoiler shield active</div>
+      <h1>Where are you in the dungeon, crawler?</h1>
+      <p>Tell the System which book you're on and, if you like, which chapter. You'll get every named crawler, pet and NPC met up to that point, with the gear, skills and loot they had right then. Nothing past your bookmark is even downloaded.</p>
+      <div class="sysline"><span>▣</span><span>Pick a loot box. Any loot box.</span></div>
     </section>
     <form class="panel startform" id="startform" aria-label="Choose your bookmark">
       <div class="label">1 · Book</div>
