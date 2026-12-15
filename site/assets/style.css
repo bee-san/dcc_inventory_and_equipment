@@ -136,3 +136,8 @@ tr.sel td { background: #232027; }
   .tabs { overflow-x: auto; flex-wrap: nowrap; }
   .tab { flex: none; }
 }
+
+.btn.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
+.btn.primary:disabled { opacity: .45; cursor: not-allowed; }
+.startform { max-width: 880px; }
+.pill[hidden] { display: none; }

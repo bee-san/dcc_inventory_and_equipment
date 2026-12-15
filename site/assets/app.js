@@ -362,21 +362,50 @@ function renderChar(r, st) {
 }
 
 let lastChar = null;
+function renderStart(readyBooks) {
+  pill.hidden = true;
+  const saved = JSON.parse(localStorage.getItem('codex-bookmark') || 'null');
+  let pick = saved && readyBooks.includes(saved.book) ? saved.book : null;
+  const draw = () => {
+    const book = pick ? BOOKS[pick - 1] : null;
+    app.innerHTML = `
+    <section class="hero start">
+      <div class="eyebrow">Spoiler-safe · nothing past your bookmark</div>
+      <h1>Where are you in the dungeon?</h1>
+      <p>Tell us which book you're reading and, if you like, which chapter. You'll see every named crawler, pet and NPC met up to that point, with their gear, skills and inventory as they stood then.</p>
+    </section>
+    <form class="panel startform" id="startform" aria-label="Choose your bookmark">
+      <div class="label">1 · Book</div>
+      <div class="books">${BOOKS.map((b) => `<button type="button" class="book" data-book="${b.n}" aria-pressed="${b.n === pick}" ${b.ready ? '' : 'disabled title="Not extracted yet"'}><small>BOOK ${b.n}</small><span>${esc(b.title)}</span></button>`).join('')}</div>
+      <div class="chrow">
+        <div class="field"><label class="label" for="startch">2 · Chapter <span style="font-weight:400;text-transform:none">(optional, blank = end of book)</span></label>
+          <div style="display:flex;align-items:center;gap:10px"><input id="startch" class="input mono" type="number" min="1" ${book ? `max="${book.chapters}"` : 'disabled'} value="${saved && saved.book === pick && saved.ch ? saved.ch : ''}" placeholder="End" style="width:130px"><span class="muted" style="font-size:13px">${book ? `of ${book.chapters}` : 'pick a book first'}</span></div></div>
+        <button type="submit" class="btn primary" ${pick ? '' : 'disabled'}>Show characters →</button>
+      </div>
+      ${saved && readyBooks.includes(saved.book) ? `<p class="muted" style="margin:16px 0 0;font-size:13px">Last time: <a href="${href(saved.book, saved.ch)}">Book ${saved.book}, ${saved.ch ? 'Chapter ' + saved.ch : 'end of book'}</a></p>` : ''}
+    </form>`;
+    app.querySelectorAll('.book').forEach((b) => b.onclick = () => { pick = +b.dataset.book; draw(); app.querySelector('#startch').focus(); });
+    app.querySelector('#startform').onsubmit = (e) => {
+      e.preventDefault();
+      if (!pick) return;
+      const v = app.querySelector('#startch').value;
+      const n = v === '' ? null : Math.max(1, Math.min(BOOKS[pick - 1].chapters, +v || 1));
+      location.hash = href(pick, n);
+    };
+  };
+  draw();
+}
+
 async function render() {
   const r = parseRoute();
   const readyBooks = BOOKS.filter((b) => b.ready).map((b) => b.n);
-  if (!r.book) {
-    const saved = JSON.parse(localStorage.getItem('codex-bookmark') || 'null');
-    const book = saved && readyBooks.includes(saved.book) ? saved.book : readyBooks[0] || 1;
-    location.replace(href(book, saved?.book === book ? saved.ch : null));
-    return;
-  }
+  if (!r.book) return renderStart(readyBooks);
   r.book = Math.max(1, Math.min(BOOKS.length, r.book));
   if (r.ch) r.ch = Math.max(1, Math.min(BOOKS[r.book - 1].chapters, r.ch));
   localStorage.setItem('codex-bookmark', JSON.stringify({ book: r.book, ch: r.ch }));
   if (r.char !== lastChar) { ui.iq = ''; ui.icat = 'All'; ui.sel = null; lastChar = r.char; }
   pill.hidden = false;
-  pill.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h10v12l-5-3-5 3z" fill="none" stroke="#F5B83D" stroke-width="1.5"/></svg><span>Book ${r.book} · ${r.ch ? 'Ch ' + r.ch : 'end'}</span><a href="${href(r.book, r.ch)}">Change</a>`;
+  pill.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h10v12l-5-3-5 3z" fill="none" stroke="#F5B83D" stroke-width="1.5"/></svg><span>Book ${r.book} · ${r.ch ? 'Ch ' + r.ch : 'end'}</span><a href="#/">Change</a>`;
   const want = readyBooks.filter((n) => n <= r.book);
   const datas = await Promise.all(want.map(loadBook));
   const st = fold(datas, r.book, r.ch);

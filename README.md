@@ -46,3 +46,7 @@ python3 -m http.server -d site 8000
 ## Accuracy
 
 The facts were extracted automatically from the books and spot-checked, not reviewed line by line. Expect gaps (especially for minor characters and off-page loot) and some misattributed items. Fix them in `work/events` and rebuild, or open an issue.
+
+## Hosting
+
+The deploy workflow publishes `site/` to GitHub Pages. In **Settings → Pages**, set **Source** to **GitHub Actions**. With "Deploy from a branch" the root `index.html` redirects to `site/`, so the site still opens either way.
