@@ -2,8 +2,6 @@
 // Data: data/books.json + data/bNN.json (one self-contained file per book).
 // The page only fetches book files up to the reader's bookmark.
 
-import { importBooks, loadedBooks, forgetBooks, findWording } from './epub.js';
-
 const app = document.getElementById('app');
 const pill = document.getElementById('bookmark-pill');
 const cache = new Map();
@@ -263,8 +261,6 @@ function inventoryPanel(c, st, r) {
         <div class="label" style="font-size:11px;margin-top:6px">What it does</div>
         <div style="color:var(--text2)">${def?.summary ? esc(def.summary) : 'No summary yet.'}</div>
         ${def ? `<div class="muted" style="font-size:12px">First described ${at(def.first)}.</div>` : ''}
-        <div class="label" style="font-size:11px;margin-top:6px">In the book</div>
-        <div class="wording" data-name="${esc(sel.name)}" data-b="${(def?.first || sel.first).b}" data-ch="${(def?.first || sel.first).ch}"></div>
       </div><div>
         <div class="label" style="font-size:11px">History</div>
         ${sel.hist.map((h) => `<div class="hist"><span>${at(h.p)}</span><span>${h.qty > 0 ? '+' : ''}${h.qty} ${esc(h.how || '')}${h.from ? ' from ' + esc(h.from) : ''}${h.to ? ' to ' + esc(h.to) : ''}</span></div>`).join('')}
@@ -321,7 +317,7 @@ function renderChar(r, st) {
   const equipped = `<section class="panel"><h2>Equipped</h2>${slots.length ? `<div class="slots">${slots.map(([s, v]) => `<div class="slot"><small>${esc(s)}</small><span>${esc(v.item)}</span><div class="muted" style="font-size:12px">since ${at(v.p)}</div></div>`).join('')}</div>` : '<p class="empty">No gear recorded as worn.</p>'}</section>`;
   const skills = `<section class="panel"><h2>Skills</h2>${skillRows(c.skills, 'No skills recorded yet.')}</section>`;
   const spells = `<section class="panel"><h2>Spells</h2>${skillRows(c.spells, 'No spells recorded yet.')}</section>`;
-  const ach = `<section class="panel"><h2>Achievements</h2>${c.ach.length ? `<div class="ach">${c.ach.map((a) => `<div style="flex-direction:column"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(a.name)}</span><small>${at(a.p)}</small></div><div class="wording" data-name="${esc(a.name)}" data-b="${a.p.b}" data-ch="${a.p.ch}" data-quiet="1"></div></div>`).join('')}</div>` : '<p class="empty">None recorded yet.</p>'}</section>`;
+  const ach = `<section class="panel"><h2>Achievements</h2>${c.ach.length ? `<div class="ach">${c.ach.map((a) => `<div><span>${esc(a.name)}</span><small>${at(a.p)}</small></div>`).join('')}</div>` : '<p class="empty">None recorded yet.</p>'}</section>`;
   const recent = c.log.slice().reverse();
   const history = (n) => `<section class="panel"><h2>${n ? 'Latest changes' : 'Everything, newest first'}</h2>${recent.length ? `<div class="log">${(n ? recent.slice(0, n) : recent).map((e) => `<div><span class="at">${at({ b: e.b, ch: e.ch })}</span><span class="k" style="color:${KIND_COLORS[e.t] || 'var(--muted)'}">${esc(e.t)}</span><span>${esc(logText(e))}</span></div>`).join('')}</div>` : '<p class="empty">Nothing recorded yet.</p>'}</section>`;
 
@@ -363,12 +359,10 @@ function renderChar(r, st) {
   app.querySelectorAll('[data-icat]').forEach((b) => b.onclick = () => { ui.icat = b.dataset.icat; rer(); });
   app.querySelectorAll('[data-item]').forEach((b) => b.onclick = () => { ui.sel = b.dataset.item; rer(); });
   const cl = app.querySelector('#isclose'); if (cl) cl.onclick = () => { ui.sel = null; rer(); };
-  fillWording();
 }
 
 let lastChar = null;
 async function render() {
-  if (/^#\/books/.test(location.hash)) return renderBooks();
   const r = parseRoute();
   const readyBooks = BOOKS.filter((b) => b.ready).map((b) => b.n);
   if (!r.book) {
@@ -387,44 +381,6 @@ async function render() {
   const datas = await Promise.all(want.map(loadBook));
   const st = fold(datas, r.book, r.ch);
   if (r.char) renderChar(r, st); else renderHome(r, st);
-}
-
-async function fillWording() {
-  const slots = [...app.querySelectorAll('.wording')];
-  if (!slots.length) return;
-  const have = await loadedBooks();
-  for (const el of slots) {
-    const b = +el.dataset.b, ch = +el.dataset.ch;
-    if (!have[b]) {
-      if (!el.dataset.quiet) el.innerHTML = `<p class="empty" style="font-size:13px">See the book's own wording here by loading your copy of Book ${b}. It's read on this device only. <a href="#/books">Load your books</a></p>`;
-      continue;
-    }
-    const hit = await findWording(b, ch, el.dataset.name);
-    if (hit) el.innerHTML = `<blockquote class="quote">${hit.text.map((t) => `<p>${esc(t)}</p>`).join('')}<footer>From your copy · B${b} · Ch ${hit.ch}</footer></blockquote>`;
-    else if (!el.dataset.quiet) el.innerHTML = `<p class="empty" style="font-size:13px">Couldn't find it near B${b} · Ch ${ch} in your copy.</p>`;
-  }
-}
-
-async function renderBooks() {
-  pill.hidden = true;
-  const have = await loadedBooks();
-  app.innerHTML = `
-  <section class="hero"><div class="eyebrow">Your books · stays on this device</div><h1>Use your own copy</h1>
-    <p>Load your own EPUB files of the series to see the book's wording for items and achievements next to each entry. The files are read in your browser. Nothing is uploaded, and this site never stores or serves book text.</p></section>
-  <section class="panel" style="display:flex;flex-direction:column;gap:14px">
-    <label class="label" for="epubs">Choose EPUB files (all eight at once is fine)</label>
-    <input id="epubs" type="file" accept=".epub,application/epub+zip" multiple class="input" style="padding:8px;height:auto">
-    <p id="bstatus" class="muted" style="margin:0;font-size:14px" aria-live="polite"></p>
-    <div class="ach">${BOOKS.map((b) => `<div><span>Book ${b.n}: ${esc(b.title)}</span><small>${have[b.n] ? '✓ loaded' : 'not loaded'}</small></div>`).join('')}</div>
-    <div class="controls"><a class="btn" href="#/" style="display:inline-flex;align-items:center">Back to the tracker</a><button type="button" class="btn" id="forget">Forget my books</button></div>
-    <p class="muted" style="margin:0;font-size:13px">Tip: name files like "03 - The Dungeon Anarchist's Cookbook.epub" if a book isn't recognised.</p>
-  </section>`;
-  const st = app.querySelector('#bstatus');
-  app.querySelector('#epubs').onchange = async (e) => {
-    try { await importBooks([...e.target.files], BOOKS.map((b) => b.title), (m) => { st.textContent = m; }); st.textContent = 'Done.'; renderBooks(); }
-    catch (err) { st.textContent = `Couldn't read that file: ${err.message}`; }
-  };
-  app.querySelector('#forget').onclick = async () => { await forgetBooks(); renderBooks(); };
 }
 
 async function start() {

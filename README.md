@@ -4,11 +4,7 @@ A spoiler-safe fan tracker for the *Dungeon Crawler Carl* books. Pick a book and
 
 Sheets also track quests, class/race benefits, buffs, sponsors, kill counts, fan numbers and gold balances where the books state them. (The books almost never give XP figures; progress is shown through levels.)
 
-Unofficial and non-commercial. *Dungeon Crawler Carl* is by Matt Dinniman. The site holds facts only: names, numbers and chapter references, plus short summaries in our own words. No book text is stored in this repository or served by the site.
-
-## The book's own wording ("Your books")
-
-Readers who own the EPUBs can load them on the **Your books** page. The files are read in the browser (`site/assets/epub.js`), and only the system notices are kept, in that browser's IndexedDB. Item panels and achievements then show the book's wording from the reader's own copy. Nothing is uploaded.
+Unofficial and non-commercial. *Dungeon Crawler Carl* is by Matt Dinniman. The site holds facts only: names, numbers and chapter references, plus short summaries in our own words. No book text is stored in this repository.
 
 ## How it works
 
