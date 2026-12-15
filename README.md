@@ -1,4 +1,4 @@
-# Crawler Codex
+# CrawlDex
 
 A spoiler-safe fan tracker for the *Dungeon Crawler Carl* books. Pick a book and (optionally) a chapter, and see every named crawler, pet and NPC met by that point. Each one has a character sheet: level, race, class, stats, equipped gear, skills, spells, achievements and a searchable inventory, all as they stood at your bookmark.
 
@@ -54,6 +54,10 @@ python3 -m http.server -d site 8000
 ## Accuracy
 
 The facts were extracted automatically from the books and spot-checked, not reviewed line by line. Expect gaps (especially for minor characters and off-page loot) and some misattributed items. Fix them in `work/events` and rebuild, or open an issue.
+
+## Social cards
+
+`site/assets/og.png` (1200×630) is the link preview for Twitter/X, Discord, Slack, iMessage and Facebook. To change it, edit `tools/og/card.html` and run `node tools/og/render.js` (needs Playwright), which also writes the app icons.
 
 ## Hosting
 

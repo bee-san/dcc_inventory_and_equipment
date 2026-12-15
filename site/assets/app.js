@@ -1,4 +1,4 @@
-// Crawler Codex — spoiler-safe character tracker. No framework, no build step.
+// CrawlDex — spoiler-safe character tracker. No framework, no build step.
 // Data: data/books.json + data/bNN.json (one self-contained file per book).
 // The page only fetches book files up to the reader's bookmark.
 
@@ -431,6 +431,7 @@ function renderChar(r, st) {
   else if (tab === 'achievements') body = ach;
   else body = history(0);
 
+  document.title = `${c.name} · CrawlDex`;
   app.innerHTML = `
   <div><a href="${href(r.book, r.ch)}" style="display:inline-flex;align-items:center;gap:6px;min-height:44px">‹ Roster</a></div>
   <section class="charhead">
@@ -555,7 +556,7 @@ function renderItem(r, st, mentionBooks, books) {
     return;
   }
   const name = it?.name || baseName(about[0].name);
-  document.title = `${name} · Crawler Codex`;
+  document.title = `${name} · CrawlDex`;
   const variants = [...new Set([...(it?.names || []), ...about.map((a) => a.name)])].filter((n) => n !== name);
   const cat = about.find((a) => a.cat)?.cat || guessCat(name);
   const rarity = about.find((a) => a.rarity)?.rarity || null;
@@ -720,7 +721,7 @@ async function render() {
   if (r.ch) r.ch = Math.max(1, Math.min(BOOKS[r.book - 1].chapters, r.ch));
   localStorage.setItem('codex-bookmark', JSON.stringify({ book: r.book, ch: r.ch }));
   if (r.char !== lastChar) { ui.iq = ''; ui.icat = 'All'; ui.sel = null; lastChar = r.char; }
-  document.title = 'Crawler Codex';
+  document.title = 'CrawlDex';
   pill.hidden = false;
   pill.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h10v12l-5-3-5 3z" fill="none" stroke="#F5B83D" stroke-width="1.5"/></svg><span>Book ${r.book} · ${r.ch ? 'Ch ' + r.ch : 'end'}</span><a href="#/">Change</a>`;
   const want = readyBooks.filter((n) => n <= r.book);

@@ -1,0 +1,49 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Inter:wght@500;600&family=JetBrains+Mono:wght@600&display=block" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1200px; height: 630px; overflow: hidden; font-family: Inter, sans-serif; color: #ECE6DA;
+    background:
+      radial-gradient(900px 420px at 50% -120px, rgba(245,184,61,.30), transparent 70%),
+      radial-gradient(700px 500px at 105% 110%, rgba(94,240,200,.10), transparent 60%),
+      radial-gradient(700px 500px at -5% 110%, rgba(199,155,242,.12), transparent 60%),
+      repeating-linear-gradient(0deg, rgba(255,255,255,.03) 0 1px, transparent 1px 63px),
+      repeating-linear-gradient(90deg, rgba(255,255,255,.03) 0 1px, transparent 1px 126px),
+      #0D0B10; position: relative; }
+  body::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); }
+  .frame { position: absolute; inset: 0; }
+  .in { position: absolute; inset: 70px 80px; display: flex; flex-direction: column; }
+  .eyebrow { font: 600 20px 'JetBrains Mono', monospace; letter-spacing: .14em; color: #5EF0C8; text-transform: uppercase; text-shadow: 0 0 14px rgba(94,240,200,.5); }
+  .logo { display: flex; align-items: center; gap: 26px; margin-top: 26px; }
+  .logo svg { filter: drop-shadow(0 0 18px rgba(245,184,61,.7)); }
+  h1 { font: 400 124px/1 Bungee, sans-serif; color: #F5B83D; letter-spacing: .02em; text-shadow: 0 5px 0 #000, 0 0 40px rgba(245,184,61,.45); }
+  p { margin-top: 28px; font-size: 34px; font-weight: 500; line-height: 1.3; color: #ECE6DA; max-width: 900px; }
+  .boxes { position: absolute; left: 80px; right: 80px; bottom: 70px; display: flex; gap: 14px; }
+  .b { flex: 1; height: 74px; display: flex; flex-direction: column; justify-content: center; padding: 0 16px;
+    border: 2px solid var(--t); background: linear-gradient(160deg, color-mix(in srgb, var(--t) 28%, #15111A), #120F16 75%);
+    clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px); }
+  .b small { font: 600 15px 'JetBrains Mono', monospace; color: var(--t); letter-spacing: .1em; }
+  .b span { font: 400 22px Bungee, sans-serif; color: #ECE6DA; }
+</style></head>
+<body>
+  <svg class="frame" width="1200" height="630"><polygon points="56,28 1144,28 1172,56 1172,574 1144,602 56,602 28,574 28,56" fill="none" stroke="rgba(245,184,61,.5)" stroke-width="2"/></svg>
+  <div class="in">
+    <div class="eyebrow">▶ Dungeon Crawler Carl · Fan tracker</div>
+    <div class="logo">
+      <svg width="104" height="104" viewBox="0 0 34 34"><path d="M10 2h14l8 8v14l-8 8H10l-8-8V10z" fill="none" stroke="#F5B83D" stroke-width="2.2"/><path d="M11 17h12M17 11v12" stroke="#F5B83D" stroke-width="2.2"/></svg>
+      <h1>CRAWLDEX</h1>
+    </div>
+    <p>Every crawler's gear, skills and loot at any chapter. Spoiler-free.</p>
+  </div>
+  <div class="boxes">
+    <div class="b" style="--t:#C98A52"><small>BOOK</small><span>1</span></div>
+    <div class="b" style="--t:#C9CED6"><small>BOOK</small><span>2</span></div>
+    <div class="b" style="--t:#F5B83D"><small>BOOK</small><span>3</span></div>
+    <div class="b" style="--t:#9FE6E0"><small>BOOK</small><span>4</span></div>
+    <div class="b" style="--t:#8FD18B"><small>BOOK</small><span>5</span></div>
+    <div class="b" style="--t:#C79BF2"><small>BOOK</small><span>6</span></div>
+    <div class="b" style="--t:#FF8A5B"><small>BOOK</small><span>7</span></div>
+    <div class="b" style="--t:#9FD9F2"><small>BOOK</small><span>8</span></div>
+  </div>
+</body></html>
