@@ -1,0 +1,50 @@
+[
+ {
+  "n": 1,
+  "title": "Dungeon Crawler Carl",
+  "chapters": 47,
+  "ready": true
+ },
+ {
+  "n": 2,
+  "title": "Carl's Doomsday Scenario",
+  "chapters": 25,
+  "ready": true
+ },
+ {
+  "n": 3,
+  "title": "The Dungeon Anarchist's Cookbook",
+  "chapters": 34,
+  "ready": true
+ },
+ {
+  "n": 4,
+  "title": "The Gate of the Feral Gods",
+  "chapters": 34,
+  "ready": true
+ },
+ {
+  "n": 5,
+  "title": "The Butcher's Masquerade",
+  "chapters": 75,
+  "ready": true
+ },
+ {
+  "n": 6,
+  "title": "The Eye of the Bedlam Bride",
+  "chapters": 72,
+  "ready": true
+ },
+ {
+  "n": 7,
+  "title": "This Inevitable Ruin",
+  "chapters": 87,
+  "ready": true
+ },
+ {
+  "n": 8,
+  "title": "A Parade of Horribles",
+  "chapters": 98,
+  "ready": true
+ }
+]

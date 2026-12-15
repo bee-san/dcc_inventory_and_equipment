@@ -1,0 +1,6 @@
+books/
+work/
+__pycache__/
+*.epub
+*.zip
+.DS_Store
