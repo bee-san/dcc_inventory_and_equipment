@@ -136,3 +136,7 @@ tr.sel td { background: #232027; }
   .tabs { overflow-x: auto; flex-wrap: nowrap; }
   .tab { flex: none; }
 }
+.quote { margin: 4px 0 0; padding: 6px 0 6px 12px; border-left: 2px solid var(--accent); color: var(--text); font-size: 14px; }
+.quote p { margin: 0 0 6px; white-space: pre-line; }
+.quote footer { font: 12px var(--mono); color: var(--muted); }
+.topnav { display: flex; gap: 16px; font-size: 14px; }

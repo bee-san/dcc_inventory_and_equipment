@@ -2,6 +2,8 @@
 // Data: data/books.json + data/bNN.json (one self-contained file per book).
 // The page only fetches book files up to the reader's bookmark.
 
+import { importBooks, loadedBooks, forgetBooks, findWording } from './epub.js';
+
 const app = document.getElementById('app');
 const pill = document.getElementById('bookmark-pill');
 const cache = new Map();
@@ -17,7 +19,7 @@ const initials = (n) => n.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Bo
 const RARITY = { common: 'var(--common)', uncommon: 'var(--uncommon)', rare: 'var(--rare)', epic: 'var(--epic)', legendary: 'var(--legendary)', unique: 'var(--unique)', celestial: 'var(--celestial)' };
 const STAT_KEYS = ['STR', 'INT', 'CON', 'DEX', 'CHA'];
 const SLOT_ORDER = ['head', 'neck', 'chest', 'back', 'hands', 'waist', 'legs', 'feet', 'ring', 'toe', 'weapon', 'offhand', 'other'];
-const KIND_COLORS = { level: '#F5B83D', skill: '#F5B83D', spell: '#C79BF2', item: '#7FB3F5', equip: '#8FD18B', unequip: '#8FD18B', box: '#C79BF2', achievement: '#E0D27A', status: '#F29A6B', stat: '#9FD9F2', race: '#E58FB5', class: '#E58FB5', title: '#E58FB5' };
+const KIND_COLORS = { quest: '#8FD18B', benefit: '#9FD9F2', buff: '#F29A6B', sponsor: '#E0D27A', kills: '#F29A6B', fans: '#E58FB5', gold: '#F5B83D', xp: '#F5B83D', level: '#F5B83D', skill: '#F5B83D', spell: '#C79BF2', item: '#7FB3F5', equip: '#8FD18B', unequip: '#8FD18B', box: '#C79BF2', achievement: '#E0D27A', status: '#F29A6B', stat: '#9FD9F2', race: '#E58FB5', class: '#E58FB5', title: '#E58FB5' };
 
 function guessCat(name) {
   const n = name.toLowerCase();
@@ -62,7 +64,7 @@ function fold(datas, book, ch) {
   const catalog = new Map();
   const visible = (b, c) => b < book || (b === book && (ch == null || c <= ch));
   const ensure = (id, name, b, c) => {
-    if (!chars.has(id)) chars.set(id, { id, name, kind: 'npc', race: null, cls: null, note: null, titles: [], level: null, stats: {}, statDelta: {}, skills: new Map(), spells: new Map(), inv: new Map(), equip: {}, boxes: [], ach: [], status: null, dead: null, first: { b, ch: c }, log: [], firstBook: b });
+    if (!chars.has(id)) chars.set(id, { id, name, kind: 'npc', race: null, cls: null, note: null, titles: [], level: null, stats: {}, statDelta: {}, skills: new Map(), spells: new Map(), inv: new Map(), equip: {}, boxes: [], ach: [], quests: new Map(), benefits: new Map(), buffs: [], sponsors: [], kills: null, fans: {}, gold: null, xp: null, status: null, dead: null, first: { b, ch: c }, log: [], firstBook: b });
     return chars.get(id);
   };
   for (const d of datas) {
@@ -115,6 +117,14 @@ function fold(datas, book, ch) {
         case 'equip': c.equip[e.slot] = { item: e.item, p }; break;
         case 'unequip': if (c.equip[e.slot]?.item === e.item) delete c.equip[e.slot]; break;
         case 'achievement': if (!c.ach.some((a) => a.name === e.name)) c.ach.push({ name: e.name, p }); break;
+        case 'quest': { const q = c.quests.get(e.name) || { name: e.name, start: p }; q.status = e.status; q.p = p; if (e.reward) q.reward = e.reward; c.quests.set(e.name, q); break; }
+        case 'benefit': if (!c.benefits.has(e.name)) c.benefits.set(e.name, { name: e.name, summary: e.summary, source: e.source, p }); break;
+        case 'buff': c.buffs.push({ name: e.name, summary: e.summary, p }); break;
+        case 'sponsor': if (!c.sponsors.some((x) => x.name === e.value)) c.sponsors.push({ name: e.value, p }); break;
+        case 'kills': c.kills = { v: e.value, p }; break;
+        case 'fans': c.fans[e.kind] = { v: e.value, p }; break;
+        case 'gold': c.gold = { v: e.value, p }; break;
+        case 'xp': c.xp = { v: e.value, p }; break;
         case 'status':
           c.status = e.value;
           if (/^died|dead|killed/i.test(e.value)) c.dead = p;
@@ -252,7 +262,9 @@ function inventoryPanel(c, st, r) {
         <span class="muted" style="font-size:13px">${esc([itemRarity(sel, st.catalog), itemCat(sel, st.catalog)].filter(Boolean).join(' · '))} · held ×${sel.qty}</span>
         <div class="label" style="font-size:11px;margin-top:6px">What it does</div>
         <div style="color:var(--text2)">${def?.summary ? esc(def.summary) : 'No summary yet.'}</div>
-        ${def ? `<div class="muted" style="font-size:12px">First described ${at(def.first)}, read it there for the full text.</div>` : ''}
+        ${def ? `<div class="muted" style="font-size:12px">First described ${at(def.first)}.</div>` : ''}
+        <div class="label" style="font-size:11px;margin-top:6px">In the book</div>
+        <div class="wording" data-name="${esc(sel.name)}" data-b="${(def?.first || sel.first).b}" data-ch="${(def?.first || sel.first).ch}"></div>
       </div><div>
         <div class="label" style="font-size:11px">History</div>
         ${sel.hist.map((h) => `<div class="hist"><span>${at(h.p)}</span><span>${h.qty > 0 ? '+' : ''}${h.qty} ${esc(h.how || '')}${h.from ? ' from ' + esc(h.from) : ''}${h.to ? ' to ' + esc(h.to) : ''}</span></div>`).join('')}
@@ -276,6 +288,14 @@ function logText(e) {
     case 'box': return `${e.opened ? 'Opened' : 'Received'} ${e.name}`;
     case 'achievement': return `Achievement: ${e.name}`;
     case 'status': return `Status: ${e.value}`;
+    case 'quest': return `Quest ${e.status}: ${e.name}${e.reward ? ' (reward: ' + e.reward + ')' : ''}`;
+    case 'benefit': return `Benefit: ${e.name}${e.summary ? ' (' + e.summary + ')' : ''}`;
+    case 'buff': return `Effect: ${e.name}${e.summary ? ' (' + e.summary + ')' : ''}`;
+    case 'sponsor': return `Sponsor: ${e.value}`;
+    case 'kills': return `Kill count: ${e.value.toLocaleString('en')}`;
+    case 'fans': return `${e.kind}: ${e.value.toLocaleString('en')}`;
+    case 'gold': return `Gold balance: ${e.value.toLocaleString('en')}`;
+    case 'xp': return `XP: ${e.value.toLocaleString('en')}`;
     default: return e.t;
   }
 }
@@ -286,19 +306,28 @@ function renderChar(r, st) {
     app.innerHTML = `<section class="panel"><h1 style="font-size:28px">Not met yet</h1><p class="muted">Nobody by that name has appeared by Book ${r.book}${r.ch ? ', Chapter ' + r.ch : ''}. Move your bookmark forward, or go back to the <a href="${href(r.book, r.ch)}">roster</a>.</p></section>`;
     return;
   }
-  const tabs = [['overview', 'Overview'], ['inventory', 'Inventory'], ['skills', 'Skills & spells'], ['achievements', `Achievements (${c.ach.length})`], ['history', 'History']];
+  const tabs = [['overview', 'Overview'], ['inventory', 'Inventory'], ['skills', 'Skills & spells'], ['quests', `Quests & perks (${c.quests.size + c.benefits.size})`], ['achievements', `Achievements (${c.ach.length})`], ['history', 'History']];
+  const num = (o) => (o ? `<span title="as of ${at(o.p)}">${o.v.toLocaleString('en')}</span>` : '—');
+  const facts = [['Kills', num(c.kills)], ['Gold', num(c.gold)], ...Object.entries(c.fans).map(([k, v]) => [k[0].toUpperCase() + k.slice(1), num(v)]), ...(c.xp ? [['XP', num(c.xp)]] : [])]
+    .filter(([, v]) => v !== '—');
+  const progress = (facts.length || c.sponsors.length) ? `<section class="panel"><h2>Progress</h2><div class="slots">${facts.map(([k, v]) => `<div class="slot"><small>${esc(k)}</small><span class="mono">${v}</span></div>`).join('')}</div>${c.sponsors.length ? `<div class="label" style="font-size:11px;margin-top:12px">Sponsors</div><div class="tags">${c.sponsors.map((x) => `<span class="t" style="font-size:13px">${esc(x.name)} · ${at(x.p)}</span>`).join('')}</div>` : ''}</section>` : '';
+  const qlist = [...c.quests.values()];
+  const questsPanel = `<section class="panel"><h2>Quests</h2>${qlist.length ? `<div class="ach">${qlist.map((q) => `<div style="flex-direction:column"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(q.name)}</span><small>${esc(q.status)} · ${at(q.p)}</small></div>${q.reward ? `<span class="muted" style="font-size:13px">Reward: ${esc(q.reward)}</span>` : ''}</div>`).join('')}</div>` : '<p class="empty">No quests recorded yet.</p>'}</section>`;
+  const perksPanel = `<section class="panel"><h2>Benefits</h2>${c.benefits.size ? `<div class="ach">${[...c.benefits.values()].map((x) => `<div style="flex-direction:column"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(x.name)}</span><small>${esc(x.source || '')} ${at(x.p)}</small></div>${x.summary ? `<span class="muted" style="font-size:13px">${esc(x.summary)}</span>` : ''}</div>`).join('')}</div>` : '<p class="empty">No benefits recorded yet.</p>'}</section>`;
+  const buffsPanel = c.buffs.length ? `<section class="panel"><h2>Effects &amp; buffs</h2><div class="log">${c.buffs.slice().reverse().map((x) => `<div><span class="at">${at(x.p)}</span><span>${esc(x.name)}${x.summary ? ` <span class="muted">· ${esc(x.summary)}</span>` : ''}</span></div>`).join('')}</div></section>` : '';
   const tab = tabs.some(([k]) => k === r.tab) ? r.tab : 'overview';
   const stat = (k) => c.stats[k] != null ? c.stats[k] : c.statDelta[k] ? `+${c.statDelta[k]}` : '—';
   const slots = Object.entries(c.equip).sort((a, b) => SLOT_ORDER.indexOf(a[0]) - SLOT_ORDER.indexOf(b[0]));
   const equipped = `<section class="panel"><h2>Equipped</h2>${slots.length ? `<div class="slots">${slots.map(([s, v]) => `<div class="slot"><small>${esc(s)}</small><span>${esc(v.item)}</span><div class="muted" style="font-size:12px">since ${at(v.p)}</div></div>`).join('')}</div>` : '<p class="empty">No gear recorded as worn.</p>'}</section>`;
   const skills = `<section class="panel"><h2>Skills</h2>${skillRows(c.skills, 'No skills recorded yet.')}</section>`;
   const spells = `<section class="panel"><h2>Spells</h2>${skillRows(c.spells, 'No spells recorded yet.')}</section>`;
-  const ach = `<section class="panel"><h2>Achievements</h2>${c.ach.length ? `<div class="ach">${c.ach.map((a) => `<div><span>${esc(a.name)}</span><small>${at(a.p)}</small></div>`).join('')}</div>` : '<p class="empty">None recorded yet.</p>'}</section>`;
+  const ach = `<section class="panel"><h2>Achievements</h2>${c.ach.length ? `<div class="ach">${c.ach.map((a) => `<div style="flex-direction:column"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(a.name)}</span><small>${at(a.p)}</small></div><div class="wording" data-name="${esc(a.name)}" data-b="${a.p.b}" data-ch="${a.p.ch}" data-quiet="1"></div></div>`).join('')}</div>` : '<p class="empty">None recorded yet.</p>'}</section>`;
   const recent = c.log.slice().reverse();
   const history = (n) => `<section class="panel"><h2>${n ? 'Latest changes' : 'Everything, newest first'}</h2>${recent.length ? `<div class="log">${(n ? recent.slice(0, n) : recent).map((e) => `<div><span class="at">${at({ b: e.b, ch: e.ch })}</span><span class="k" style="color:${KIND_COLORS[e.t] || 'var(--muted)'}">${esc(e.t)}</span><span>${esc(logText(e))}</span></div>`).join('')}</div>` : '<p class="empty">Nothing recorded yet.</p>'}</section>`;
 
   let body;
-  if (tab === 'overview') body = `<div class="cols"><div class="side">${equipped}${skills}${c.spells.size ? spells : ''}</div><div class="mainc">${inventoryPanel(c, st, r)}${history(12)}</div></div>`;
+  if (tab === 'overview') body = `<div class="cols"><div class="side">${progress}${equipped}${skills}${c.spells.size ? spells : ''}</div><div class="mainc">${inventoryPanel(c, st, r)}${history(12)}</div></div>`;
+  else if (tab === 'quests') body = `<div class="cols"><div class="mainc">${questsPanel}${perksPanel}</div><div class="side">${buffsPanel || '<section class="panel"><h2>Effects &amp; buffs</h2><p class="empty">None recorded yet.</p></section>'}</div></div>`;
   else if (tab === 'inventory') body = inventoryPanel(c, st, r);
   else if (tab === 'skills') body = `<div class="cols"><div class="mainc">${skills}</div><div class="side">${spells}</div></div>`;
   else if (tab === 'achievements') body = ach;
@@ -334,10 +363,12 @@ function renderChar(r, st) {
   app.querySelectorAll('[data-icat]').forEach((b) => b.onclick = () => { ui.icat = b.dataset.icat; rer(); });
   app.querySelectorAll('[data-item]').forEach((b) => b.onclick = () => { ui.sel = b.dataset.item; rer(); });
   const cl = app.querySelector('#isclose'); if (cl) cl.onclick = () => { ui.sel = null; rer(); };
+  fillWording();
 }
 
 let lastChar = null;
 async function render() {
+  if (/^#\/books/.test(location.hash)) return renderBooks();
   const r = parseRoute();
   const readyBooks = BOOKS.filter((b) => b.ready).map((b) => b.n);
   if (!r.book) {
@@ -356,6 +387,44 @@ async function render() {
   const datas = await Promise.all(want.map(loadBook));
   const st = fold(datas, r.book, r.ch);
   if (r.char) renderChar(r, st); else renderHome(r, st);
+}
+
+async function fillWording() {
+  const slots = [...app.querySelectorAll('.wording')];
+  if (!slots.length) return;
+  const have = await loadedBooks();
+  for (const el of slots) {
+    const b = +el.dataset.b, ch = +el.dataset.ch;
+    if (!have[b]) {
+      if (!el.dataset.quiet) el.innerHTML = `<p class="empty" style="font-size:13px">See the book's own wording here by loading your copy of Book ${b}. It's read on this device only. <a href="#/books">Load your books</a></p>`;
+      continue;
+    }
+    const hit = await findWording(b, ch, el.dataset.name);
+    if (hit) el.innerHTML = `<blockquote class="quote">${hit.text.map((t) => `<p>${esc(t)}</p>`).join('')}<footer>From your copy · B${b} · Ch ${hit.ch}</footer></blockquote>`;
+    else if (!el.dataset.quiet) el.innerHTML = `<p class="empty" style="font-size:13px">Couldn't find it near B${b} · Ch ${ch} in your copy.</p>`;
+  }
+}
+
+async function renderBooks() {
+  pill.hidden = true;
+  const have = await loadedBooks();
+  app.innerHTML = `
+  <section class="hero"><div class="eyebrow">Your books · stays on this device</div><h1>Use your own copy</h1>
+    <p>Load your own EPUB files of the series to see the book's wording for items and achievements next to each entry. The files are read in your browser. Nothing is uploaded, and this site never stores or serves book text.</p></section>
+  <section class="panel" style="display:flex;flex-direction:column;gap:14px">
+    <label class="label" for="epubs">Choose EPUB files (all eight at once is fine)</label>
+    <input id="epubs" type="file" accept=".epub,application/epub+zip" multiple class="input" style="padding:8px;height:auto">
+    <p id="bstatus" class="muted" style="margin:0;font-size:14px" aria-live="polite"></p>
+    <div class="ach">${BOOKS.map((b) => `<div><span>Book ${b.n}: ${esc(b.title)}</span><small>${have[b.n] ? '✓ loaded' : 'not loaded'}</small></div>`).join('')}</div>
+    <div class="controls"><a class="btn" href="#/" style="display:inline-flex;align-items:center">Back to the tracker</a><button type="button" class="btn" id="forget">Forget my books</button></div>
+    <p class="muted" style="margin:0;font-size:13px">Tip: name files like "03 - The Dungeon Anarchist's Cookbook.epub" if a book isn't recognised.</p>
+  </section>`;
+  const st = app.querySelector('#bstatus');
+  app.querySelector('#epubs').onchange = async (e) => {
+    try { await importBooks([...e.target.files], BOOKS.map((b) => b.title), (m) => { st.textContent = m; }); st.textContent = 'Done.'; renderBooks(); }
+    catch (err) { st.textContent = `Couldn't read that file: ${err.message}`; }
+  };
+  app.querySelector('#forget').onclick = async () => { await forgetBooks(); renderBooks(); };
 }
 
 async function start() {

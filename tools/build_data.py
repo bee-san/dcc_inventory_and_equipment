@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Merge extracted events into the site's per-book data files.
 
-Usage: python3 tools/build_data.py <events-dir> <out-dir>
+Usage: python3 tools/build_data.py <events-dir> [<more-events-dirs>...] <out-dir>
 
 <events-dir> holds bNN.jsonl (and optional bNN.partK.jsonl) files produced by the
 extraction pass. Output: <out-dir>/books.json and <out-dir>/bNN.json.
@@ -28,7 +28,8 @@ BOOKS = [
 ]
 
 TYPES = {"meet", "level", "race", "class", "title", "stat", "skill", "spell", "item", "equip",
-         "unequip", "box", "achievement", "status", "itemdef"}
+         "unequip", "box", "achievement", "status", "itemdef", "quest", "benefit", "buff", "sponsor",
+         "kills", "fans", "gold", "xp"}
 STATS = {"STR": "STR", "STRENGTH": "STR", "INT": "INT", "INTELLIGENCE": "INT", "CON": "CON",
          "CONSTITUTION": "CON", "DEX": "DEX", "DEXTERITY": "DEX", "CHA": "CHA", "CHARISMA": "CHA"}
 KINDS = {"crawler", "pet", "npc"}
@@ -58,10 +59,15 @@ def load_aliases():
 
 
 def to_int(v):
+    s = str(v).replace(",", "").replace("+", "").strip()
     try:
-        return int(str(v).replace(",", "").replace("+", "").strip())
+        return int(s)
     except (TypeError, ValueError):
-        return None
+        try:
+            f = float(s)  # e.g. "1.43e18" for fan counts
+            return int(f) if f == f and abs(f) != float("inf") else None
+        except (TypeError, ValueError):
+            return None
 
 
 def norm_event(e, aliases, maxch):
@@ -138,31 +144,66 @@ def norm_event(e, aliases, maxch):
         if not name:
             return None
         out["name"] = name
+    elif t in ("quest", "benefit", "buff"):
+        name = clean(e.get("name"), 100)
+        if not name:
+            return None
+        out["name"] = name
+        if t == "quest":
+            st = (clean(e.get("status"), 20) or "started").lower()
+            out.update(status=st if st in ("started", "completed", "failed") else "started", reward=clean(e.get("reward"), 120))
+        else:
+            out["summary"] = clean(e.get("summary"), 160)
+            if t == "benefit":
+                out["source"] = clean(e.get("source"), 20)
+    elif t == "sponsor":
+        v = clean(e.get("value"), 80)
+        if not v:
+            return None
+        out["value"] = v
+    elif t in ("kills", "fans", "gold", "xp"):
+        v = to_int(e.get("value"))
+        if v is None:
+            return None
+        out["value"] = v
+        if t == "fans":
+            out["kind"] = (clean(e.get("kind"), 20) or "followers").lower()
     return out
 
 
 def main():
-    src, out = sys.argv[1], sys.argv[2]
+    srcs, out = sys.argv[1:-1], sys.argv[-1]
     os.makedirs(out, exist_ok=True)
     aliases = load_aliases()
     books_meta = []
     totals = {"ok": 0, "bad": 0}
     for b, (title, maxch) in enumerate(BOOKS, 1):
-        files = sorted(glob.glob(os.path.join(src, f"b{b:02d}*.jsonl")))
-        events, bad = [], 0
+        files = sorted(f for src in srcs for f in glob.glob(os.path.join(src, f"b{b:02d}*.jsonl")))
+        events, bad, retracts = [], 0, []
         for f in files:
             for line in open(f, encoding="utf-8"):
                 line = line.strip().rstrip(",")
                 if not line or not line.startswith("{"):
                     continue
                 try:
-                    e = norm_event(json.loads(line), aliases, maxch)
-                except (json.JSONDecodeError, AttributeError):
+                    raw = json.loads(line)
+                    if raw.get("type") == "retract" and isinstance(raw.get("of"), dict):
+                        r = norm_event(raw["of"], aliases, maxch)
+                        if r:
+                            retracts.append(json.dumps(r, sort_keys=True))
+                        continue
+                    e = norm_event(raw, aliases, maxch)
+                except (json.JSONDecodeError, AttributeError, TypeError):
                     e = None
                 if e is None:
                     bad += 1
                 else:
                     events.append(e)
+        for r in retracts:  # drop the first matching event for each correction
+            for i, e in enumerate(events):
+                if json.dumps(e, sort_keys=True) == r:
+                    del events[i]
+                    break
         # stable order by chapter, keeping extraction order inside a chapter
         events = [e for _, e in sorted(enumerate(events), key=lambda p: (p[1]["ch"], p[0]))]
         chars, items, evs = {}, {}, []
@@ -185,7 +226,8 @@ def main():
             del e["who"]
             e["c"] = cid
             key = json.dumps(e, sort_keys=True)
-            if key in seen and e["t"] in ("achievement", "skill", "spell", "level", "race", "class", "box", "stat"):
+            if key in seen and e["t"] in ("achievement", "skill", "spell", "level", "race", "class", "box", "stat",
+                                          "quest", "benefit", "buff", "sponsor", "kills", "fans", "gold", "xp", "title"):
                 continue  # exact repeats of idempotent facts
             seen.add(key)
             evs.append(e)

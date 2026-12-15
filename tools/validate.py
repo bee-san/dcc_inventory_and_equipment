@@ -44,6 +44,7 @@ def main():
         d = json.load(open(p))
         changed = False
         texts = [("item", k, v, "summary") for k, v in d["items"].items()] + [("char", k, v, "note") for k, v in d["chars"].items()]
+        texts += [("event", f'{e["t"]}:{e.get("name")}', e, fld) for e in d["events"] for fld in ("summary", "reward") if e.get(fld)]
         for kind, key, obj, field in texts:
             s = obj.get(field)
             if not s or not grams:
