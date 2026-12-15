@@ -251,7 +251,6 @@ tr.sel td { background: rgba(245, 184, 61, .1); }
 .detail { background: rgba(0, 0, 0, .35); border-color: rgba(245, 184, 61, .4); }
 
 .foot { border-top-color: var(--line2); }
-.foot p:first-child::before { content: '⚠ '; color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) { .book, .card { transition: none; } .book:hover:not(:disabled), .card:hover { transform: none; } }
 @media (max-width: 640px) { .brand { font-size: 17px; } .tag { display: none; } }

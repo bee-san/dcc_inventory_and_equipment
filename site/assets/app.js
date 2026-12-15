@@ -15,6 +15,28 @@ const at = (p) => (p ? `B${p.b} · Ch ${p.ch}` : '—');
 const baseName = (n) => String(n).replace(/\s*\(.*?\)\s*/g, ' ').trim() || String(n);
 const baseKey = (n) => slug(baseName(n));
 const pAfter = (a, b) => a.b - b.b || a.ch - b.ch;
+// Worn gear. Some slots hold several things at once (Carl wears more than one toe ring).
+const MULTI = new Set(['ring', 'toe', 'other', 'legs', 'hands', 'neck', 'waist']);
+const GEAR_STOP = new Set(['of', 'the', 'a', 'an', 'enchanted', 'upgraded']);
+const gearWords = (n) => new Set(baseName(n).toLowerCase().replace(/[’']s\b/g, '').split(/[^a-z0-9]+/).filter((w) => w && !GEAR_STOP.has(w)).map((w) => w.replace(/s$/, '')));
+const within = (a, b) => a.size > 0 && [...a].every((w) => b.has(w));
+// Same piece of gear: same name, or one name is a fuller version of the other ("BigBoi Boxers" → "Enchanted BigBoi Boxers").
+function sameGear(a, b, loose) {
+  if (baseKey(a) === baseKey(b)) return true;
+  const x = gearWords(a), y = gearWords(b);
+  const ok = (s) => loose || s.size > 1;
+  return (ok(x) && within(x, y)) || (ok(y) && within(y, x));
+}
+function wear(c, slot, item, p) {
+  c.equip = c.equip.filter((w) => !(baseKey(w.item) === baseKey(item) || (w.slot === slot && (!MULTI.has(slot) || sameGear(w.item, item)))));
+  c.equip.push({ slot, item, p });
+}
+function unwear(c, slot, item) {
+  const hit = (w) => sameGear(w.item, item, true);
+  const inSlot = c.equip.some((w) => w.slot === slot && hit(w));
+  c.equip = c.equip.filter((w) => !(hit(w) && (!inSlot || w.slot === slot)));
+}
+const worn = (c) => c.equip.slice().sort((a, b) => SLOT_ORDER.indexOf(a.slot) - SLOT_ORDER.indexOf(b.slot) || pAfter(a.p, b.p));
 const PALETTE = ['#F5B83D', '#E58FB5', '#6FC3DF', '#8FD18B', '#C79BF2', '#F29A6B', '#7FB3F5', '#E0D27A', '#9FD9F2', '#B9A58A', '#9BC48A', '#F2A0A0'];
 const colorFor = (id) => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length]; };
 const initials = (n) => n.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
@@ -108,7 +130,7 @@ function fold(datas, book, ch) {
   };
   const visible = (b, c) => b < book || (b === book && (ch == null || c <= ch));
   const ensure = (id, name, b, c) => {
-    if (!chars.has(id)) chars.set(id, { id, name, kind: 'npc', race: null, cls: null, note: null, titles: [], level: null, stats: {}, statDelta: {}, skills: new Map(), spells: new Map(), inv: new Map(), equip: {}, boxes: [], ach: [], quests: new Map(), benefits: new Map(), buffs: [], sponsors: [], kills: null, fans: {}, gold: null, xp: null, status: null, dead: null, first: { b, ch: c }, log: [], firstBook: b });
+    if (!chars.has(id)) chars.set(id, { id, name, kind: 'npc', race: null, cls: null, note: null, titles: [], level: null, stats: {}, statDelta: {}, skills: new Map(), spells: new Map(), inv: new Map(), equip: [], boxes: [], ach: [], quests: new Map(), benefits: new Map(), buffs: [], sponsors: [], kills: null, fans: {}, gold: null, xp: null, status: null, dead: null, first: { b, ch: c }, log: [], firstBook: b });
     return chars.get(id);
   };
   for (const d of datas) {
@@ -160,8 +182,8 @@ function fold(datas, book, ch) {
           track(e.name, c, e, p);
           break;
         }
-        case 'equip': c.equip[e.slot] = { item: e.item, p }; track(e.item, c, e, p); break;
-        case 'unequip': if (c.equip[e.slot]?.item === e.item) delete c.equip[e.slot]; track(e.item, c, e, p); break;
+        case 'equip': wear(c, e.slot, e.item, p); track(e.item, c, e, p); break;
+        case 'unequip': unwear(c, e.slot, e.item); track(e.item, c, e, p); break;
         case 'achievement': if (!c.ach.some((a) => a.name === e.name)) c.ach.push({ name: e.name, p }); break;
         case 'quest': { const q = c.quests.get(e.name) || { name: e.name, start: p }; q.status = e.status; q.p = p; if (e.reward) q.reward = e.reward; c.quests.set(e.name, q); break; }
         case 'benefit': if (!c.benefits.has(e.name)) c.benefits.set(e.name, { name: e.name, summary: e.summary, source: e.source, p }); break;
@@ -211,29 +233,22 @@ function renderHome(r, st) {
 
   app.innerHTML = `
   <section class="hero">
-    <div class="eyebrow">System message · spoiler shield active</div>
+    <div class="eyebrow">Spoiler-free</div>
     <h1>Where are you in the dungeon?</h1>
-    <p>Pick a book, and a chapter if you like. Every named crawler, pet and NPC met up to that moment appears below, with gear, skills and inventory as they stood.</p>
   </section>
   <section class="panel" aria-label="Bookmark">
     <div class="label">Book</div>
-    <div class="books">${BOOKS.map((b) => `<button type="button" class="book" data-book="${b.n}" aria-pressed="${b.n === r.book}" ${b.ready ? '' : 'disabled title="Not extracted yet"'}><small>BOOK ${b.n}</small><span>${esc(b.title)}</span></button>`).join('')}</div>
+    <div class="books">${BOOKS.map((b) => `<button type="button" class="book" data-book="${b.n}" aria-pressed="${b.n === r.book}" ${b.ready ? '' : 'disabled'}><small>BOOK ${b.n}</small><span>${esc(b.title)}</span></button>`).join('')}</div>
     <div class="chrow">
-      <div class="field"><label class="label" for="chap">Chapter <span style="font-weight:400;text-transform:none">(optional)</span></label>
+      <div class="field"><label class="label" for="chap">Chapter</label>
         <div style="display:flex;align-items:center;gap:10px"><input id="chap" class="input mono" type="number" min="1" max="${chMax}" value="${r.ch ?? ''}" placeholder="End" style="width:130px"><span class="muted" style="font-size:13px">of ${chMax}</span></div></div>
       <input id="chrange" type="range" min="1" max="${chMax}" value="${r.ch ?? chMax}" aria-label="Chapter slider">
       <button type="button" class="btn" id="wholebook">Whole book</button>
     </div>
-    <div class="bmline">
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h10v12l-5-3-5 3z" fill="none" stroke="#F5B83D" stroke-width="1.5"/></svg>
-      <span>Bookmark: <strong>Book ${r.book}, ${r.ch ? 'Chapter ' + r.ch : 'end of book'}</strong></span>
-      <span class="muted" style="font-size:13px">· later books aren't even downloaded</span>
-      <span class="url">${esc(href(r.book, r.ch))}</span>
-    </div>
   </section>
   <section aria-label="Roster" style="display:flex;flex-direction:column;gap:14px">
     <div class="bar">
-      <div><h2 style="font-size:26px">${list.length} characters known</h2><span class="muted" style="font-size:13px">Every named crawler, pet and NPC met so far. · <a href="${ihref(r.book, r.ch)}">Browse every item →</a></span></div>
+      <div><h2 style="font-size:26px">${list.length} characters known</h2><a href="${ihref(r.book, r.ch)}" style="font-size:14px">Every item →</a></div>
       <div class="controls">
         ${['All', 'Crawler', 'Pet', 'NPC'].map((k) => `<button type="button" class="chip" data-kind="${k}" aria-pressed="${ui.kind === k}">${k} <span class="mono" style="opacity:.7">${counts[k]}</span></button>`).join('')}
         <label class="sr" for="sort">Sort characters</label>
@@ -259,7 +274,7 @@ function renderHome(r, st) {
         </div>
       </a>`).join('')}
     </div>
-    ${list.length === 0 ? '<p class="empty">No one matches that filter at this bookmark.</p>' : ''}
+    ${list.length === 0 ? '<p class="empty">No matches.</p>' : ''}
     ${list.length > shown.length ? `<button type="button" class="btn more" id="more">Show more (${list.length - shown.length} left)</button>` : ''}
   </section>`;
 
@@ -286,7 +301,7 @@ function quality(name, rarity) {
   if (/^enchanted\b|\(enchanted\)/i.test(name)) return { label: 'Enchanted', rank: QRANK.enchanted, src: "from the item's name" };
   return { label: '', rank: 0, src: '' };
 }
-const qualityCell = (q) => (q.label ? `<span title="Quality ${esc(q.src)}" style="color:${RARITY[q.label.toLowerCase()] || 'var(--text2)'}">${esc(q.label)}${q.src === 'stated in the book' ? '' : '<span class="muted">*</span>'}</span>` : '<span class="muted">—</span>');
+const qualityCell = (q) => (q.label ? `<span style="color:${RARITY[q.label.toLowerCase()] || 'var(--text2)'}">${esc(q.label)}</span>` : '<span class="muted">—</span>');
 // Sortable table headers. state = { k, dir }; cols = [[key, label, isNum]]
 function sortHead(cols, state, attr) {
   return `<thead><tr>${cols.map(([k, l, num]) => {
@@ -314,7 +329,7 @@ function skillRows(map, empty) {
   if (!rows.length) return `<p class="empty">${empty}</p>`;
   const max = Math.max(15, ...rows.map((s) => s.level || 0));
   return rows.map((s) => `<div class="skill"><div class="sl"><b>${esc(s.name)}</b><span>${s.level != null ? s.level : '?'}</span></div>
-    <div class="track"><div style="width:${Math.round(((s.level || 0) / max) * 100)}%"></div></div><small>since ${at(s.since)}${s.upd && s.level != null ? ` · level as of ${at(s.upd)}` : ''}</small></div>`).join('');
+    <div class="track"><div style="width:${Math.round(((s.level || 0) / max) * 100)}%"></div></div><small>since ${at(s.since)}</small></div>`).join('');
 }
 
 function inventoryPanel(c, st, r) {
@@ -341,14 +356,12 @@ function inventoryPanel(c, st, r) {
         <td style="font-size:13px">${qualityCell(quality(it.name, itemRarity(it, st.catalog)))}</td>
         <td style="color:var(--text2)">${esc(itemCat(it, st.catalog))}</td><td class="num">${it.qty.toLocaleString('en')}</td>
         <td class="when">${at(it.first)}</td><td class="when">${at(it.last)}</td></tr>`).join('')}
-      </tbody></table></div>` : `<p class="empty">${items.length ? 'Nothing matches.' : 'No items recorded for this character yet.'}</p>`}
+      </tbody></table></div>` : `<p class="empty">${items.length ? 'No matches.' : 'Empty.'}</p>`}
     ${sel ? `<div class="detail"><div>
         <h3 style="color:${RARITY[itemRarity(sel, st.catalog)] || 'var(--text)'}">${esc(sel.name)}</h3>
         <span class="muted" style="font-size:13px">${esc([itemRarity(sel, st.catalog), itemCat(sel, st.catalog)].filter(Boolean).join(' · '))} · held ×${sel.qty}</span>
-        <div class="label" style="font-size:11px;margin-top:6px">What it does</div>
-        <div style="color:var(--text2)">${def?.summary ? esc(def.summary) : 'No summary yet.'}</div>
-        ${def ? `<div class="muted" style="font-size:12px">First described ${at(def.first)}.</div>` : ''}
-        <a class="btn" href="${ihref(r.book, r.ch, baseKey(sel.name))}" style="align-self:flex-start;margin-top:6px;height:36px;display:inline-flex;align-items:center">Who else has had it, and where it's named →</a>
+        ${def?.summary ? `<div style="color:var(--text2)">${esc(def.summary)}</div>` : ''}
+        <a class="btn" href="${ihref(r.book, r.ch, baseKey(sel.name))}" style="align-self:flex-start;margin-top:6px;height:36px;display:inline-flex;align-items:center">Item history →</a>
       </div><div>
         <div class="label" style="font-size:11px">History</div>
         ${sel.hist.map((h) => `<div class="hist"><span>${at(h.p)}</span><span>${h.qty > 0 ? '+' : ''}${h.qty} ${esc(h.how || '')}${h.from ? ' from ' + esc(h.from) : ''}${h.to ? ' to ' + esc(h.to) : ''}</span></div>`).join('')}
@@ -387,7 +400,7 @@ function logText(e) {
 function renderChar(r, st) {
   const c = st.chars.get(r.char);
   if (!c) {
-    app.innerHTML = `<section class="panel"><h1 style="font-size:28px">Not met yet</h1><p class="muted">Nobody by that name has appeared by Book ${r.book}${r.ch ? ', Chapter ' + r.ch : ''}. Move your bookmark forward, or go back to the <a href="${href(r.book, r.ch)}">roster</a>.</p></section>`;
+    app.innerHTML = `<section class="panel"><h1 style="font-size:28px">Not met yet</h1><p><a href="${href(r.book, r.ch)}">‹ Roster</a></p></section>`;
     return;
   }
   const tabs = [['overview', 'Overview'], ['sheet', 'Full sheet'], ['inventory', 'Inventory'], ['skills', 'Skills & spells'], ['quests', `Quests & perks (${c.quests.size + c.benefits.size})`], ['achievements', `Achievements (${c.ach.length})`], ['history', 'History']];
@@ -396,23 +409,23 @@ function renderChar(r, st) {
     .filter(([, v]) => v !== '—');
   const progress = (facts.length || c.sponsors.length) ? `<section class="panel"><h2>Progress</h2><div class="slots">${facts.map(([k, v]) => `<div class="slot"><small>${esc(k)}</small><span class="mono">${v}</span></div>`).join('')}</div>${c.sponsors.length ? `<div class="label" style="font-size:11px;margin-top:12px">Sponsors</div><div class="tags">${c.sponsors.map((x) => `<span class="t" style="font-size:13px">${esc(x.name)} · ${at(x.p)}</span>`).join('')}</div>` : ''}</section>` : '';
   const qlist = [...c.quests.values()];
-  const questsPanel = `<section class="panel"><h2>Quests</h2>${qlist.length ? `<div class="ach">${qlist.map((q) => `<div style="flex-direction:column"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(q.name)}</span><small>${esc(q.status)} · ${at(q.p)}</small></div>${q.reward ? `<span class="muted" style="font-size:13px">Reward: ${esc(q.reward)}</span>` : ''}</div>`).join('')}</div>` : '<p class="empty">No quests recorded yet.</p>'}</section>`;
-  const perksPanel = `<section class="panel"><h2>Benefits</h2>${c.benefits.size ? `<div class="ach">${[...c.benefits.values()].map((x) => `<div style="flex-direction:column"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(x.name)}</span><small>${esc(x.source || '')} ${at(x.p)}</small></div>${x.summary ? `<span class="muted" style="font-size:13px">${esc(x.summary)}</span>` : ''}</div>`).join('')}</div>` : '<p class="empty">No benefits recorded yet.</p>'}</section>`;
+  const questsPanel = `<section class="panel"><h2>Quests</h2>${qlist.length ? `<div class="ach">${qlist.map((q) => `<div style="flex-direction:column"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(q.name)}</span><small>${esc(q.status)} · ${at(q.p)}</small></div>${q.reward ? `<span class="muted" style="font-size:13px">Reward: ${esc(q.reward)}</span>` : ''}</div>`).join('')}</div>` : '<p class="empty">None.</p>'}</section>`;
+  const perksPanel = `<section class="panel"><h2>Benefits</h2>${c.benefits.size ? `<div class="ach">${[...c.benefits.values()].map((x) => `<div style="flex-direction:column"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(x.name)}</span><small>${esc(x.source || '')} ${at(x.p)}</small></div>${x.summary ? `<span class="muted" style="font-size:13px">${esc(x.summary)}</span>` : ''}</div>`).join('')}</div>` : '<p class="empty">None.</p>'}</section>`;
   const buffsPanel = c.buffs.length ? `<section class="panel"><h2>Effects &amp; buffs</h2><div class="log">${c.buffs.slice().reverse().map((x) => `<div><span class="at">${at(x.p)}</span><span>${esc(x.name)}${x.summary ? ` <span class="muted">· ${esc(x.summary)}</span>` : ''}</span></div>`).join('')}</div></section>` : '';
   const tab = tabs.some(([k]) => k === r.tab) ? r.tab : 'overview';
   const stat = (k) => c.stats[k] != null ? c.stats[k] : c.statDelta[k] ? `+${c.statDelta[k]}` : '—';
-  const slots = Object.entries(c.equip).sort((a, b) => SLOT_ORDER.indexOf(a[0]) - SLOT_ORDER.indexOf(b[0]));
-  const equipped = `<section class="panel"><h2>Equipped</h2>${slots.length ? `<div class="slots">${slots.map(([s, v]) => `<div class="slot"><small>${esc(s)}</small><span><a href="${ihref(r.book, r.ch, baseKey(v.item))}" style="color:inherit">${esc(v.item)}</a></span><div class="muted" style="font-size:12px">since ${at(v.p)}</div></div>`).join('')}</div>` : '<p class="empty">No gear recorded as worn.</p>'}</section>`;
-  const skills = `<section class="panel"><h2>Skills</h2>${skillRows(c.skills, 'No skills recorded yet.')}</section>`;
-  const spells = `<section class="panel"><h2>Spells</h2>${skillRows(c.spells, 'No spells recorded yet.')}</section>`;
-  const ach = `<section class="panel"><h2>Achievements</h2>${c.ach.length ? `<div class="ach">${c.ach.map((a) => `<div><span>${esc(a.name)}</span><small>${at(a.p)}</small></div>`).join('')}</div>` : '<p class="empty">None recorded yet.</p>'}</section>`;
+  const slots = worn(c).map((w) => [w.slot, w]);
+  const equipped = `<section class="panel"><h2>Equipped</h2>${slots.length ? `<div class="slots">${slots.map(([s, v]) => `<div class="slot"><small>${esc(s)}</small><span><a href="${ihref(r.book, r.ch, baseKey(v.item))}" style="color:inherit">${esc(v.item)}</a></span><div class="muted" style="font-size:12px">since ${at(v.p)}</div></div>`).join('')}</div>` : '<p class="empty">None.</p>'}</section>`;
+  const skills = `<section class="panel"><h2>Skills</h2>${skillRows(c.skills, 'None.')}</section>`;
+  const spells = `<section class="panel"><h2>Spells</h2>${skillRows(c.spells, 'None.')}</section>`;
+  const ach = `<section class="panel"><h2>Achievements</h2>${c.ach.length ? `<div class="ach">${c.ach.map((a) => `<div><span>${esc(a.name)}</span><small>${at(a.p)}</small></div>`).join('')}</div>` : '<p class="empty">None.</p>'}</section>`;
   const recent = c.log.slice().reverse();
-  const history = (n) => `<section class="panel"><h2>${n ? 'Latest changes' : 'Everything, newest first'}</h2>${recent.length ? `<div class="log">${(n ? recent.slice(0, n) : recent).map((e) => `<div><span class="at">${at({ b: e.b, ch: e.ch })}</span><span class="k" style="color:${KIND_COLORS[e.t] || 'var(--muted)'}">${esc(e.t)}</span><span>${esc(logText(e))}</span></div>`).join('')}</div>` : '<p class="empty">Nothing recorded yet.</p>'}</section>`;
+  const history = (n) => `<section class="panel"><h2>${n ? 'Latest changes' : 'Everything, newest first'}</h2>${recent.length ? `<div class="log">${(n ? recent.slice(0, n) : recent).map((e) => `<div><span class="at">${at({ b: e.b, ch: e.ch })}</span><span class="k" style="color:${KIND_COLORS[e.t] || 'var(--muted)'}">${esc(e.t)}</span><span>${esc(logText(e))}</span></div>`).join('')}</div>` : '<p class="empty">None.</p>'}</section>`;
 
   let body;
   if (tab === 'overview') body = `<div class="cols"><div class="side">${progress}${equipped}${gearSheet(c, st, r, true)}${skills}${c.spells.size ? spells : ''}</div><div class="mainc">${inventoryPanel(c, st, r)}${history(12)}</div></div>`;
   else if (tab === 'sheet') body = `<div class="cols"><div class="mainc">${gearSheet(c, st, r, false)}</div><div class="side">${equipped}${progress}</div></div>`;
-  else if (tab === 'quests') body = `<div class="cols"><div class="mainc">${questsPanel}${perksPanel}</div><div class="side">${buffsPanel || '<section class="panel"><h2>Effects &amp; buffs</h2><p class="empty">None recorded yet.</p></section>'}</div></div>`;
+  else if (tab === 'quests') body = `<div class="cols"><div class="mainc">${questsPanel}${perksPanel}</div><div class="side">${buffsPanel || '<section class="panel"><h2>Effects &amp; buffs</h2><p class="empty">None.</p></section>'}</div></div>`;
   else if (tab === 'inventory') body = inventoryPanel(c, st, r);
   else if (tab === 'skills') body = `<div class="cols"><div class="mainc">${skills}</div><div class="side">${spells}</div></div>`;
   else if (tab === 'achievements') body = ach;
@@ -455,7 +468,8 @@ function renderChar(r, st) {
 function wornBonuses(c, st) {
   const seen = new Set();
   const rows = [];
-  for (const [slot, v] of Object.entries(c.equip).sort((a, b) => SLOT_ORDER.indexOf(a[0]) - SLOT_ORDER.indexOf(b[0]))) {
+  for (const v of worn(c)) {
+    const slot = v.slot;
     const k = baseKey(v.item);
     if (seen.has(v.item)) continue;
     seen.add(v.item);
@@ -503,27 +517,32 @@ function gearSheet(c, st, r, compact) {
     return `<tr><td>${esc(s)}</td><td class="num">${own?.level ?? '—'}</td><td class="num">${sign(v)}</td><td class="num">${own?.level != null ? `<b>${own.level + v}</b>` : '<span class="muted">—</span>'}</td></tr>`;
   }).join('');
   const per = g.rows.map((x) => `<div style="flex-direction:column;align-items:stretch"><div style="display:flex;justify-content:space-between;gap:10px"><a href="${ihref(r.book, r.ch, x.key)}">${esc(x.item)}</a><small>${esc(x.slot)}</small></div>
-    <span style="font-size:13px;color:${x.stat.length || x.skill.length ? 'var(--accent)' : 'var(--muted)'}">${esc(bonusText(x) || 'No stat bonus listed')}</span>
+    <span style="font-size:13px;color:${x.stat.length || x.skill.length ? 'var(--accent)' : 'var(--muted)'}">${esc(bonusText(x) || '—')}</span>
     ${!compact && x.summary ? `<span class="muted" style="font-size:13px">${esc(x.summary)}</span>` : ''}</div>`).join('');
-  const note = `<p class="muted" style="font-size:12px;margin:10px 0 0">Bonuses are read from each worn item's name and summary, then added up. "Book says" is the last stat the books gave, which may already include gear, so treat "With gear" as an estimate. Percent bonuses are applied after flat ones.</p>`;
-  if (compact) return `<section class="panel"><h2>Gear bonuses</h2>${any ? `<div class="tablebox"><table><thead><tr><th>STAT</th><th class="num">BOOK SAYS</th><th class="num">GEAR</th><th class="num">WITH GEAR</th></tr></thead><tbody>${statRows}</tbody></table></div>` : '<p class="empty">Nothing worn lists a stat bonus.</p>'}
-    <a href="${href(r.book, r.ch, c.id, 'sheet')}" style="display:inline-block;margin-top:10px">Full sheet, item by item →</a></section>`;
-  return `<section class="panel"><h2>Character sheet with gear</h2>
-    <div class="tablebox"><table><thead><tr><th>STAT</th><th class="num">BOOK SAYS</th><th class="num">FROM GEAR</th><th class="num">WITH GEAR (EST.)</th></tr></thead><tbody>${statRows}</tbody></table></div>
-    ${g.skills.size ? `<h3 style="margin:18px 0 8px;font-size:17px">Skill boosts from gear</h3><div class="tablebox"><table><thead><tr><th>SKILL</th><th class="num">OWN LEVEL</th><th class="num">GEAR</th><th class="num">TOTAL</th></tr></thead><tbody>${skillRows2}</tbody></table></div>` : ''}
-    <h3 style="margin:18px 0 8px;font-size:17px">Worn items (${g.rows.length})</h3>
-    ${g.rows.length ? `<div class="ach">${per}</div>` : '<p class="empty">No gear recorded as worn.</p>'}
-    ${note}</section>`;
+  if (compact) return `<section class="panel"><h2>Gear bonuses</h2>${any ? `<div class="tablebox"><table><thead><tr><th>STAT</th><th class="num">BASE</th><th class="num">GEAR</th><th class="num">TOTAL</th></tr></thead><tbody>${statRows}</tbody></table></div>` : '<p class="empty">None.</p>'}
+    <a href="${href(r.book, r.ch, c.id, 'sheet')}" style="display:inline-block;margin-top:10px">Full sheet →</a></section>`;
+  return `<section class="panel"><h2>Character sheet</h2>
+    <div class="tablebox"><table><thead><tr><th>STAT</th><th class="num">BASE</th><th class="num">GEAR</th><th class="num">TOTAL</th></tr></thead><tbody>${statRows}</tbody></table></div>
+    ${g.skills.size ? `<h3 style="margin:18px 0 8px;font-size:17px">Skills</h3><div class="tablebox"><table><thead><tr><th>SKILL</th><th class="num">BASE</th><th class="num">GEAR</th><th class="num">TOTAL</th></tr></thead><tbody>${skillRows2}</tbody></table></div>` : ''}
+    <h3 style="margin:18px 0 8px;font-size:17px">Worn (${g.rows.length})</h3>
+    ${g.rows.length ? `<div class="ach">${per}</div>` : '<p class="empty">None.</p>'}
+    </section>`;
 }
 
 // One item across every character: who had it, what happened to it, where it's named.
 function itemEventText(e, st) {
   const who = st.chars.get(e.c)?.name || e.c;
+  const n = Math.abs(e.qty || 1) !== 1 ? ` ×${Math.abs(e.qty).toLocaleString('en')}` : '';
+  const GOT = { box: 'got it from a box', loot: 'looted it', gift: 'was given it', craft: 'made it', buy: 'bought it', reward: 'earned it' };
+  const LOST = { used: 'used it', gave: 'gave it', sold: 'sold it', destroyed: 'lost it (destroyed)' };
   switch (e.t) {
-    case 'item': return `${who} ${e.qty > 0 ? 'got' : 'lost'} ${Math.abs(e.qty) !== 1 ? Math.abs(e.qty) + '× ' : ''}${e.item}${e.how ? ' (' + e.how + ')' : ''}${e.from ? ' from ' + e.from : ''}${e.to ? ' → ' + e.to : ''}`;
-    case 'box': return `${who} ${e.opened ? 'opened' : 'received'} ${e.name}`;
-    case 'equip': return `${who} put on ${e.item}${e.slot ? ' (' + e.slot + ')' : ''}`;
-    case 'unequip': return `${who} took off ${e.item}`;
+    case 'item':
+      return e.qty > 0
+        ? `${who} ${GOT[e.how] || 'got it'}${n}${e.from ? ' from ' + e.from : ''}`
+        : `${who} ${LOST[e.how] || 'lost it'}${n}${e.to ? ' to ' + e.to : ''}`;
+    case 'box': return `${who} ${e.opened ? 'opened it' : 'got it'}`;
+    case 'equip': return `${who} put it on${e.slot ? ' (' + e.slot + ')' : ''}`;
+    case 'unequip': return `${who} took it off`;
     default: return `${who}: ${logText(e)}`;
   }
 }
@@ -532,7 +551,7 @@ function renderItem(r, st, mentionBooks, books) {
   const it = st.items.get(r.item);
   const about = st.about.get(r.item) || [];
   if (!it && !about.length) {
-    app.innerHTML = `<section class="panel"><h1 style="font-size:28px">Not seen yet</h1><p class="muted">No one has had that item by Book ${r.book}${r.ch ? ', Chapter ' + r.ch : ''}. Move your bookmark forward, or <a href="${ihref(r.book, r.ch)}">browse every item</a>.</p></section>`;
+    app.innerHTML = `<section class="panel"><h1 style="font-size:28px">Not found yet</h1><p><a href="${ihref(r.book, r.ch)}">‹ All items</a></p></section>`;
     return;
   }
   const name = it?.name || baseName(about[0].name);
@@ -554,7 +573,7 @@ function renderItem(r, st, mentionBooks, books) {
   for (const o of owners.values()) {
     if (!o.c) continue;
     for (const inv of o.c.inv.values()) if (baseKey(inv.name) === r.item) o.qty += inv.qty;
-    for (const [slot, v] of Object.entries(o.c.equip)) if (baseKey(v.item) === r.item) o.wearing = slot;
+    for (const v of o.c.equip) if (baseKey(v.item) === r.item) o.wearing = v.slot;
   }
   const ownerList = [...owners.values()].filter((o) => o.c).sort((a, b) => (!!b.wearing - !!a.wearing) || (b.qty > 0) - (a.qty > 0) || pAfter(a.first, b.first));
   const nowCount = ownerList.filter((o) => o.qty > 0 || o.wearing).length;
@@ -574,12 +593,12 @@ function renderItem(r, st, mentionBooks, books) {
   const since = pNum(it?.first || about[0]?.first);
   const loose = pick('short').filter((x) => since == null || pNum(x) >= since);
   const word = mentionBooks.map((m) => (m.word || {})[r.item]).find(Boolean);
-  const totalNamed = ment.reduce((a, x) => a + x.n, 0);
+  const chCount = new Set([...ment, ...loose].map((x) => `${x.b}:${x.ch}`)).size;
   const chips = (xs) => {
     const byBook = new Map();
     for (const x of xs) { if (!byBook.has(x.b)) byBook.set(x.b, []); byBook.get(x.b).push(x); }
     return [...byBook].map(([b, ys]) => `<div class="label" style="font-size:11px;margin-top:8px">Book ${b} · ${ys.length} chapter${ys.length === 1 ? '' : 's'}</div>
-      <div class="tags">${ys.map((x) => `<span class="t ${evCh.has(`${x.b}:${x.ch}`) ? 'new' : ''}" style="font-size:13px" title="${x.n} mention${x.n === 1 ? '' : 's'}${evCh.has(`${x.b}:${x.ch}`) ? ', and it changed hands or was worn' : ''}">Ch ${x.ch}${x.n > 1 ? ' ×' + x.n : ''}</span>`).join('')}</div>`).join('');
+      <div class="tags">${ys.map((x) => `<span class="t ${evCh.has(`${x.b}:${x.ch}`) ? 'new' : ''}" style="font-size:13px" title="${x.n}×">Ch ${x.ch}${x.n > 1 ? ' ×' + x.n : ''}</span>`).join('')}</div>`).join('');
   };
   const bon = parseBonuses(summaries.map((s) => s.summary).join('. '));
   const bonNames = parseBonuses(it ? [...it.names].join('. ') : '');
@@ -589,13 +608,13 @@ function renderItem(r, st, mentionBooks, books) {
   <div><a href="${ihref(r.book, r.ch)}" style="display:inline-flex;align-items:center;gap:6px;min-height:44px">‹ All items</a></div>
   <section class="charhead">
     <div class="who">
-      <div class="eyebrow" style="color:var(--muted)">${esc([q.label, cat].filter(Boolean).join(' · '))}${q.label && q.src !== 'stated in the book' ? ` <span style="text-transform:none;letter-spacing:0">(quality ${esc(q.src)})</span>` : ''}</div>
+      <div class="eyebrow" style="color:var(--muted)">${esc([q.label, cat].filter(Boolean).join(' · '))}</div>
       <h1 style="color:${RARITY[rarity] || 'var(--text)'}">${esc(name)}</h1>
       <div class="tags">
-        <span class="t" style="font-size:13px">First seen: ${at(it?.first || about[0]?.first)}</span>
-        <span class="t" style="font-size:13px">${ownerList.length} ${ownerList.length === 1 ? 'owner' : 'owners'} so far</span>
-        <span class="t" style="font-size:13px">${nowCount} holding or wearing it now</span>
-        ${ment.length ? `<span class="t" style="font-size:13px">Named ${totalNamed}× in ${ment.length} chapter${ment.length === 1 ? '' : 's'}</span>` : ''}
+        <span class="t" style="font-size:13px">First: ${at(it?.first || about[0]?.first)}</span>
+        <span class="t" style="font-size:13px">${ownerList.length} ${ownerList.length === 1 ? 'owner' : 'owners'}</span>
+        <span class="t" style="font-size:13px">${nowCount} with it now</span>
+        ${ment.length || loose.length ? `<span class="t" style="font-size:13px">In ${chCount} chapter${chCount === 1 ? '' : 's'}</span>` : ''}
         ${bonus ? `<span class="t new" style="font-size:13px">${esc(bonus)}</span>` : ''}
       </div>
       ${summaries.map((s) => `<p class="muted" style="margin:6px 0 0">${variants.length && summaries.length > 1 ? `<b style="color:var(--text2)">${esc(s.name)}:</b> ` : ''}${esc(s.summary)}</p>`).join('')}
@@ -606,16 +625,13 @@ function renderItem(r, st, mentionBooks, books) {
     <div class="side">
       <section class="panel"><h2>Who's had it</h2>${ownerList.length ? `<div class="ach">${ownerList.map((o) => `<div style="flex-direction:column;align-items:stretch">
         <div style="display:flex;justify-content:space-between;gap:10px"><a href="${href(r.book, r.ch, o.c.id)}">${esc(o.c.name)}</a><small>${o.wearing ? 'wearing (' + esc(o.wearing) + ')' : o.qty > 0 ? 'holds ×' + o.qty : 'no longer has it'}</small></div>
-        <span class="muted" style="font-size:12px">first ${at(o.first)}${pAfter(o.last, o.first) ? ' · last change ' + at(o.last) : ''}</span></div>`).join('')}</div>` : '<p class="empty">Nobody is recorded as owning it yet.</p>'}</section>
-      <section class="panel"><h2>Named in the text</h2>
-        <h3 style="font-size:15px;margin:0">By its full name</h3>
-        ${ment.length ? chips(ment) : '<p class="empty" style="margin:4px 0 0">Not written out in full up to your bookmark.</p>'}
-        ${loose.length ? `<h3 style="font-size:15px;margin:16px 0 0">Just “${esc(word)}”</h3>${chips(loose)}
-          <p class="muted" style="font-size:12px;margin:6px 0 0">Chapters from its first appearance on that use only the short name. Most will mean this item, but some may mean a different ${esc(word)}.</p>` : ''}
-        <p class="muted" style="font-size:12px;margin:12px 0 0">Highlighted chapters are where it also changed hands or was put on. Very common names are skipped.</p></section>
+        <span class="muted" style="font-size:12px">${at(o.first)}${pAfter(o.last, o.first) ? ' – ' + at(o.last) : ''}</span></div>`).join('')}</div>` : '<p class="empty">None.</p>'}</section>
+      <section class="panel"><h2>Mentioned in</h2>
+        ${ment.length ? `<h3 style="font-size:15px;margin:0">Full name</h3>${chips(ment)}` : ''}
+        ${loose.length ? `<h3 style="font-size:15px;margin:${ment.length ? '16px' : '0'} 0 0">“${esc(word)}”</h3>${chips(loose)}` : ''}${!ment.length && !loose.length ? '<p class="empty">None.</p>' : ''}</section>
     </div>
     <div class="mainc">
-      <section class="panel"><h2>Timeline</h2>${ev.length ? `<div class="log">${ev.map((e) => `<div><span class="at">${at(e.p)}</span><span class="k" style="color:${KIND_COLORS[e.t] || 'var(--muted)'}">${esc(e.t === 'item' ? (e.qty > 0 ? 'got' : 'lost') : e.t)}</span><span><a href="${href(r.book, r.ch, e.c)}" style="color:inherit">${esc(itemEventText(e, st))}</a></span></div>`).join('')}</div>` : '<p class="empty">No changes recorded yet.</p>'}</section>
+      <section class="panel"><h2>Timeline</h2>${ev.length ? `<div class="log">${ev.map((e) => `<div><span class="at">${at(e.p)}</span><span class="k" style="color:${KIND_COLORS[e.t] || 'var(--muted)'}">${esc(e.t === 'item' ? (e.qty > 0 ? 'got' : e.how === 'used' ? 'used' : 'lost') : e.t === 'equip' ? 'wore' : e.t === 'unequip' ? 'removed' : e.t)}</span><span><a href="${href(r.book, r.ch, e.c)}" style="color:inherit">${esc(itemEventText(e, st))}</a></span></div>`).join('')}</div>` : '<p class="empty">None.</p>'}</section>
     </div>
   </div>`;
 }
@@ -628,10 +644,10 @@ function renderItems(r, st) {
     for (const id of owners) {
       const c = st.chars.get(id);
       if (!c) continue;
-      let qty = 0; let wear = false;
+      let qty = 0; let wearing = false;
       for (const inv of c.inv.values()) if (baseKey(inv.name) === it.key) qty += inv.qty;
-      for (const v of Object.values(c.equip)) if (baseKey(v.item) === it.key) wear = true;
-      if (qty > 0 || wear) now.push(c.name);
+      for (const v of c.equip) if (baseKey(v.item) === it.key) wearing = true;
+      if (qty > 0 || wearing) now.push(c.name);
     }
     const ab = st.about.get(it.key) || [];
     const rarity = ab.find((a) => a.rarity)?.rarity;
@@ -645,8 +661,7 @@ function renderItems(r, st) {
   app.innerHTML = `
   <div><a href="${href(r.book, r.ch)}" style="display:inline-flex;align-items:center;gap:6px;min-height:44px">‹ Roster</a></div>
   <section class="panel" style="display:flex;flex-direction:column;gap:12px">
-    <div class="bar"><h1 style="font-size:28px;margin:0">Every item <span class="mono muted" style="font-size:15px">${list.length}</span></h1>
-      <span class="muted" style="font-size:13px">Click a column to sort. Quality marked * comes from the item's name, not the book.</span></div>
+    <div class="bar"><h1 style="font-size:28px;margin:0">Every item <span class="mono muted" style="font-size:15px">${list.length}</span></h1></div>
     <div class="search"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="#A39E95" stroke-width="1.6"/><path d="M12 12l4 4" stroke="#A39E95" stroke-width="1.6"/></svg>
       <label class="sr" for="itq">Search items</label><input id="itq" class="input" type="search" placeholder="Search every item, e.g. beanie, ring, dynamite…" value="${esc(ui.itq || '')}"></div>
     ${list.length ? `<div class="tablebox"><table>${sortHead([['name', 'ITEM'], ['quality', 'QUALITY'], ['type', 'TYPE'], ['owners', 'OWNERS', true], ['now', 'HAS IT NOW'], ['first', 'FIRST SEEN']], ui.itsort, 'data-itsort')}<tbody>
@@ -672,18 +687,16 @@ function renderStart(readyBooks) {
     const book = pick ? BOOKS[pick - 1] : null;
     app.innerHTML = `
     <section class="hero start">
-      <div class="eyebrow">System message · spoiler shield active</div>
+      <div class="eyebrow">Spoiler-free</div>
       <h1>Where are you in the dungeon, crawler?</h1>
-      <p>Tell the System which book you're on and, if you like, which chapter. You'll get every named crawler, pet and NPC met up to that point, with the gear, skills and loot they had right then. Nothing past your bookmark is even downloaded.</p>
-      <div class="sysline"><span>▣</span><span>Pick a loot box. Any loot box.</span></div>
     </section>
     <form class="panel startform" id="startform" aria-label="Choose your bookmark">
-      <div class="label">1 · Book</div>
-      <div class="books">${BOOKS.map((b) => `<button type="button" class="book" data-book="${b.n}" aria-pressed="${b.n === pick}" ${b.ready ? '' : 'disabled title="Not extracted yet"'}><small>BOOK ${b.n}</small><span>${esc(b.title)}</span></button>`).join('')}</div>
+      <div class="label">Book</div>
+      <div class="books">${BOOKS.map((b) => `<button type="button" class="book" data-book="${b.n}" aria-pressed="${b.n === pick}" ${b.ready ? '' : 'disabled'}><small>BOOK ${b.n}</small><span>${esc(b.title)}</span></button>`).join('')}</div>
       <div class="chrow">
-        <div class="field"><label class="label" for="startch">2 · Chapter <span style="font-weight:400;text-transform:none">(optional, blank = end of book)</span></label>
-          <div style="display:flex;align-items:center;gap:10px"><input id="startch" class="input mono" type="number" min="1" ${book ? `max="${book.chapters}"` : 'disabled'} value="${saved && saved.book === pick && saved.ch ? saved.ch : ''}" placeholder="End" style="width:130px"><span class="muted" style="font-size:13px">${book ? `of ${book.chapters}` : 'pick a book first'}</span></div></div>
-        <button type="submit" class="btn primary" ${pick ? '' : 'disabled'}>Show characters →</button>
+        <div class="field"><label class="label" for="startch">Chapter</label>
+          <div style="display:flex;align-items:center;gap:10px"><input id="startch" class="input mono" type="number" min="1" ${book ? `max="${book.chapters}"` : 'disabled'} value="${saved && saved.book === pick && saved.ch ? saved.ch : ''}" placeholder="End" style="width:130px"><span class="muted" style="font-size:13px">${book ? `of ${book.chapters}` : ''}</span></div></div>
+        <button type="submit" class="btn primary" ${pick ? '' : 'disabled'}>Enter →</button>
       </div>
       ${saved && readyBooks.includes(saved.book) ? `<p class="muted" style="margin:16px 0 0;font-size:13px">Last time: <a href="${href(saved.book, saved.ch)}">Book ${saved.book}, ${saved.ch ? 'Chapter ' + saved.ch : 'end of book'}</a></p>` : ''}
     </form>`;

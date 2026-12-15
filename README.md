@@ -40,7 +40,7 @@ python3 tools/snippets.py --deep work/ work/deep
 # second pass over work/deep → work/events2/*.jsonl (new facts + {"type":"retract"} corrections)
 # third pass over work/third → work/events3/*.jsonl
 python3 tools/snippets.py --third work work/third site/data
-python3 tools/build_data.py work/events work/events2 work/events3 site/data
+python3 tools/build_data.py work/events work/events2 work/events3 tools/corrections site/data
 python3 tools/validate.py site/data work/ --fix
 python3 tools/mentions.py work site/data
 ```
